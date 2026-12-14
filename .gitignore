@@ -10,6 +10,8 @@
 # vlc-fel-android moved to ../ONN4k-FEL-Players
 /player/debug.keystore
 # Generated at build time
+/dist/dvfel-jarvis-*.ko
+/dist/onn-dvfel-jarvis-*-magisk.zip
 /player/settings-app/res/drawable/*.png
 /magisk/onn_dvfel/dvfel.ko
 /magisk/onn_dvfel/lldv_setup.sh

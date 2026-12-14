@@ -188,7 +188,12 @@ static struct dvfel_sc2 {
 	u64 sess_puts, adopts, stale_adopted, stale_reclaimed;
 } g;
 
+#ifdef DVFEL_JARVIS_SC2
+#include "live_fixes_jarvis.h"
+#else
 #include "live_fixes.h"
+#define DVFEL_BOARD "S7D"
+#endif
 #include "timing.h"
 
 static struct kretprobe krp_dual, krp_wait;
@@ -382,15 +387,15 @@ static bool pts_of_crc(u32 crc, s64 *pts)
 	return false;
 }
 
-static bool paired_owned_locked(struct vframe_s *vf, u64 native, u32 crc)
+static struct el_ent *paired_owned_locked(struct vframe_s *vf, u64 native, u32 crc)
 {
 	int i;
 	for (i=0; i<MAX_EL; i++) {
 		struct el_ent *e=&g.ent[i];
 		if ((e->state==EL_QUEUED || e->state==EL_OUT) && e->bl_vf==vf &&
-		    e->bl_native==native && e->bl_crc==crc) return true;
+		    e->bl_native==native && e->bl_crc==crc) return e;
 	}
-	return false;
+	return NULL;
 }
 
 static void mark_dual_locked(struct vframe_s *vf);
@@ -398,6 +403,7 @@ static void mark_dual_locked(struct vframe_s *vf);
 static bool pair_bl(struct vframe_s *vf)
 {
 	unsigned long flags;
+	struct el_ent *paired;
 	bool found = false;
 	s64 pts;
 	u32 crc;
@@ -413,7 +419,8 @@ static bool pair_bl(struct vframe_s *vf)
 	}
 	native=get_unaligned((u64 *)((u8 *)vf + fw->vf_pts_off));
 	spin_lock_irqsave(&g.lock, flags);
-	if (paired_owned_locked(vf,native,crc)) {
+	paired = paired_owned_locked(vf, native, crc);
+	if (paired) {
 		found=true;
 		g.bl_reused++;
 	} else if (g.bl_vf == vf && g.bl_native==native && g.bl_crc==crc) {
@@ -444,6 +451,7 @@ static bool pair_bl(struct vframe_s *vf)
 		}
 		found = g.nq && g.q[0]->pts_us == pts;
 		if (found) {
+			paired = g.q[0];
 			g.q[0]->bl_vf=vf;
 			g.q[0]->bl_native=native;
 			g.q[0]->bl_crc=crc;
@@ -461,11 +469,16 @@ static bool pair_bl(struct vframe_s *vf)
 		g.bl_vf = vf;
 		g.bl_found = found;
 	}
+#ifndef DVFEL_JARVIS_SC2
 	if (!found && blank_seek_gaps) {
 		gap_arm_locked(false);
 		g.gap_good_frames=0;
 		g.gap_ready_after=g.gap_deadline;
 	}
+#endif
+#ifdef DVFEL_JARVIS_SC2
+	jarvis_pair_geometry(vf, paired ? paired->vf : NULL);
+#endif
 	g.bl_vf=vf; g.bl_native=native; g.bl_crc=crc; g.bl_found=found;
 	if (found) {
 		s7d_src_fmt(vf)->dual_layer = true;
@@ -766,8 +779,10 @@ static void flush_queue(u32 what)
 	spin_lock_irqsave(&g.lock, flags);
 	if (what & DVFEL_SC2_FLUSH_EL) {
 		if (g.active) g.seek_wait_until=jiffies+msecs_to_jiffies(1500);
-		if (g.active && blank_seek_gaps) gap_arm_locked(true);
-		else if (!g.active) g.gap_pending=false;
+		if (!g.active) g.gap_pending=false;
+#ifndef DVFEL_JARVIS_SC2
+		else if (blank_seek_gaps) gap_arm_locked(true);
+#endif
 		while (g.nq) {
 			g.el_flushed++;
 			ent_release_locked(q_remove(0));
@@ -853,7 +868,9 @@ static void orphan_work_fn(struct work_struct *work)
 	if(g.prov_reg){vf_unreg_provider(&g.prov);g.prov_reg=false;}
 	flush_work(&g.rel_work);
 	WRITE_ONCE(g.closing,false);
+#ifndef DVFEL_JARVIS_SC2
 	fixes_clear_idle_el();
+#endif
 	pr_info("dvfel: drain complete, provider detached (bl_detached=%d)\n",READ_ONCE(g.bl_detached));
 	mutex_unlock(&g.sess_lock);
 	module_put(THIS_MODULE);
@@ -1211,6 +1228,18 @@ static int stats_show(struct seq_file *m, void *v)
 	spin_lock_irqsave(&g.lock, flags);
 	for (i = 0; i < MAX_EL; i++)
 		out += g.ent[i].state == EL_OUT;
+#ifdef DVFEL_JARVIS_SC2
+	seq_printf(m, "fixes session %d residual frames %lu\n",
+		   fix_session, READ_ONCE(jarvis_residual_frames));
+	seq_printf(m, "SC2 composer frames %lu mode writes %lu EL scale %u\n",
+		   READ_ONCE(jarvis_composer_frames), READ_ONCE(jarvis_mode_writes),
+		   READ_ONCE(jarvis_el_scale));
+	seq_printf(m, "SC2 video EL lookups %lu blend fixes %lu\n",
+		   READ_ONCE(jarvis_video_peeks), READ_ONCE(jarvis_blend_fixes));
+	seq_printf(m, "SC2 enhancement canvas fixes %lu\n", READ_ONCE(jarvis_canvas_fixes));
+	seq_printf(m, "draining %d checks %u abandoned %lu\n",
+		   g.closing, g.drain_checks, g.drain_abandoned);
+#else
 	seq_printf(m,"fixes session %d composer %d receiver %lu peek %lu canvas %lu register %lu\n",
 		   fix_session,composer,fixed_receiver,fixed_peek,fixed_canvas,fixed_register);
 	rs_show(m);
@@ -1218,11 +1247,13 @@ static int stats_show(struct seq_file *m, void *v)
 		   g.closing,g.drain_checks,g.drain_abandoned,vd2_route_writes,vd2_changed,stale_el_cleared,cur_dispbuf2_p!=NULL);
 	seq_printf(m,"restore pending %d vsync %lu skipped %lu libregs %lu now %d overflow %lu\n",
 		   restore_pending,restore_vsync,restore_skipped,restore_libregs,lib_nregs,lib_overflow);
+#endif
 	seq_printf(m,"outside session: dual reported %lu, stale dual cleared %lu\n",nosess_dual,nosess_cleared);
 	seq_printf(m,"bl_detached %d retired %llu\n",g.bl_detached,g.el_retired);
 	seq_printf(m,"adopts %llu stale_adopted %llu stale_reclaimed %llu sess_puts %llu\n",
 		   g.adopts,g.stale_adopted,g.stale_reclaimed,g.sess_puts);
 	seq_printf(m,"seek_wait_ms %u extended %llu startup_wait_ms %u extended %llu\n",seek_wait_ms,g.seek_wait_extended,startup_wait_ms,g.start_extended);
+#ifndef DVFEL_JARVIS_SC2
 	seq_printf(m,"coherent_bl_fallback %d writes %lu\n",coherent_bl_fallback,fallback_mode_writes);
 	seq_printf(m,"fallback_precommit %d writes %lu\n",fallback_precommit,fallback_precommit_writes);
 	seq_printf(m,"tracked_mode %d skipped %lu native_writes %lu geometry_clears %lu\n",
@@ -1233,6 +1264,7 @@ static int stats_show(struct seq_file *m, void *v)
 	seq_printf(m,"residual_bypass %d hits %lu\n",residual_bypass,residual_checks_bypassed);
 	seq_printf(m,"fel_composer_mode %d writes %lu changed %d\n",
 		   fel_composer_mode,composer_mode_writes,composer_mode_changed);
+#endif
 	seq_printf(m, "version %s active %d provider %d probes %d/%d\n", DVFEL_SC2_VERSION,
 		   g.active, g.prov_reg, krp_dual_ok, kp_parse_ok);
 	seq_printf(m, "el in %llu out %llu put %llu dropped %llu flushed %llu queued %d on_display %d\n",
@@ -1280,14 +1312,16 @@ static int holds_show(struct seq_file *m, void *v)
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(holds);
+#ifndef DVFEL_JARVIS_SC2
 DEFINE_SHOW_ATTRIBUTE(regs);
+#endif
 
 static int __init dvfel_init(void)
 {
 	int ret;
 
 	if (!open_driver_fixed) {
-		pr_err(DRV_NAME ": S7D open-driver integration not enabled; refusing to load\n");
+		pr_err(DRV_NAME ": " DVFEL_BOARD " driver integration not enabled; refusing to load\n");
 		return -EOPNOTSUPP;
 	}
 
@@ -1295,12 +1329,20 @@ static int __init dvfel_init(void)
 	BUILD_BUG_ON(offsetof(struct vframe_src_fmt_s, sei_size) != 16);
 	BUILD_BUG_ON(offsetof(struct vframe_src_fmt_s, dual_layer) != 20);
 
+#ifdef DVFEL_JARVIS_SC2
+	ret = fixes_init();
+	if (ret)
+		return ret;
+#endif
 	src_fmt_off = measure_src_fmt_off();
 	if (src_fmt_off < 0) {
 		pr_err(DRV_NAME ": vframe layout of this firmware not found\n");
+#ifdef DVFEL_JARVIS_SC2
+		fixes_exit();
+#endif
 		return -EINVAL;
 	}
-	pr_info(DRV_NAME ": S7D vframe src_fmt measured at offset %d\n", src_fmt_off);
+	pr_info(DRV_NAME ": " DVFEL_BOARD " vframe src_fmt measured at offset %d\n", src_fmt_off);
 
 	spin_lock_init(&g.lock);
 	spin_lock_init(&g.fence_lock);
@@ -1311,7 +1353,9 @@ static int __init dvfel_init(void)
 	INIT_WORK(&g.rel_work, rel_work_fn);
 	INIT_DELAYED_WORK(&g.orphan_work, orphan_work_fn);
 
+#ifndef DVFEL_JARVIS_SC2
 	ret=fixes_init(); if(ret)return ret;
+#endif
 	if (src_fmt_off != fw->src_fmt_off) {
 		pr_err(DRV_NAME ": src_fmt at %d, profile expects %u\n", src_fmt_off, fw->src_fmt_off);
 		fixes_exit();
@@ -1357,12 +1401,14 @@ static int __init dvfel_init(void)
 
 	dbg_dir = debugfs_create_dir(DRV_NAME, NULL);
 	debugfs_create_file("stats", 0444, dbg_dir, NULL, &stats_fops);
+#ifndef DVFEL_JARVIS_SC2
 	debugfs_create_file("regs", 0444, dbg_dir, NULL, &regs_fops);
+#endif
 	debugfs_create_file("timing", 0644, dbg_dir, NULL, &timing_fops);
 	debugfs_create_file("dvstream", 0444, dbg_dir, NULL, &dvs_fops);
 	debugfs_create_file("holds", 0444, dbg_dir, NULL, &holds_fops);
 
-	pr_info(DRV_NAME ": S7D %s loaded (src_fmt %d)\n", DVFEL_SC2_VERSION, src_fmt_off);
+	pr_info(DRV_NAME ": " DVFEL_BOARD " %s loaded (src_fmt %d)\n", DVFEL_SC2_VERSION, src_fmt_off);
 	return 0;
 
 err_wait:
@@ -1405,7 +1451,7 @@ static void __exit dvfel_exit(void)
 
 module_init(dvfel_init);
 module_exit(dvfel_exit);
-MODULE_DESCRIPTION("Dolby Vision FEL by the Dolby Vision core of Amlogic S7D (ONN 4K Pro v2)");
+MODULE_DESCRIPTION("Dolby Vision FEL through the onn 4K Pro " DVFEL_BOARD " Dolby Vision core");
 MODULE_AUTHOR("djnice, signde, kushmint");
 MODULE_LICENSE("GPL");
 MODULE_VERSION(DVFEL_SC2_VERSION);

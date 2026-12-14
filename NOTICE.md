@@ -16,6 +16,10 @@ The FEL players for the onn (separate repository, ONN4k-FEL-Players) use djnice'
 
 The whole repository is distributed under GPL-2.0-or-later (see `LICENSE`).
 
+## 2024 onn 4K Pro port
+
+The `jarvis` / `SNA` port started in [mihir-io/Onn4KPro2024-DolbyVision-FEL](https://github.com/mihir-io/Onn4KPro2024-DolbyVision-FEL).
+
 ## avdvplus
 
 The LLDV output follows the design of avdvplus's CoreELEC "Player Led (DV as HDR10 422 12 Bit)"

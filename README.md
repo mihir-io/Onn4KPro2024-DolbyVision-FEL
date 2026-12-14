@@ -9,7 +9,10 @@ Dolby Vision tone-mapped picture too.
 Everything runs in memory. Nothing on the box's partitions is changed: uninstall the module and
 reboot, and the box is stock again.
 
-**Latest release: 2026.12.07.2** (fix: on a new install the settings app's *Apply* was never carried out; 2026.12.07.1: display-led shown correctly under *Automatic*; 2026.12.05.2: *Stock DV* check and fix; 2026.12.05.1: older Dolby Vision TVs recognised, *Save bug report*):
+**2024 onn 4K Pro (`jarvis` / `SNA`)** uses a separate experimental Magisk module for firmware
+`16202347`. See the [2024 installation and build guide](docs/jarvis.md).
+
+**Latest 2nd-generation release: 2026.12.07.2** (fix: on a new install the settings app's *Apply* was never carried out; 2026.12.07.1: display-led shown correctly under *Automatic*; 2026.12.05.2: *Stock DV* check and fix; 2026.12.05.1: older Dolby Vision TVs recognised, *Save bug report*):
 [download `onn-dvfel-magisk-2026.12.07.2.zip`](https://github.com/kushmint/ONN4k-Dolby-Vision-FEL/releases/download/v2026.12.07.2/onn-dvfel-magisk-2026.12.07.2.zip)
 · [all releases](https://github.com/kushmint/ONN4k-Dolby-Vision-FEL/releases) · [install guide](#install)
 · [changelog](#changelog)
@@ -552,6 +555,8 @@ This project wouldn't exist without it.
 - **[VideoLAN](https://www.videolan.org/) and [Team Kodi](https://kodi.tv/)**: VLC and Kodi, the players
   signde's FEL builds are based on.
 - onn 4K Pro port, LLDV, Magisk module, settings app and the onn player builds: **kushmint**.
+- **[mihir-io/Onn4KPro2024-DolbyVision-FEL](https://github.com/mihir-io/Onn4KPro2024-DolbyVision-FEL)**
+  is the original repository used to start the 2024 port.
 
 GPL-2.0-or-later. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Not affiliated with Dolby,
 onn or Amlogic.
